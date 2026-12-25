@@ -1,0 +1,74 @@
+from fastapi import FastAPI, Depends, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+
+from .config import FRONTEND_ORIGIN
+from .database import Base, engine, get_db
+from .models import Task
+from .schemas import TextRequest, TaskCreate, TaskOut
+from .services.task_extractor import extract_tasks
+from .services.sarvam_stt import transcribe_audio
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="KaamSaathi API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[FRONTEND_ORIGIN],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/")
+def home():
+    return {"message": "KaamSaathi API is running"}
+
+@app.post("/api/text")
+def process_text(payload: TextRequest, db: Session = Depends(get_db)):
+    try:
+        result = extract_tasks(payload.text)
+        # Do not persist model-generated tasks automatically; user confirms via UI.
+        return {"transcript": payload.text, "result": result}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"AI processing failed: {exc}")
+
+@app.post("/api/voice")
+def process_voice(audio: UploadFile = File(...)):
+    try:
+        transcript = transcribe_audio(audio.file)
+        result = extract_tasks(transcript)
+        return {"transcript": transcript, "result": result}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Voice processing failed: {exc}")
+
+@app.get("/api/tasks", response_model=list[TaskOut])
+def list_tasks(db: Session = Depends(get_db)):
+    return db.query(Task).order_by(Task.id.desc()).all()
+
+@app.post("/api/tasks", response_model=TaskOut)
+def create_task(payload: TaskCreate, db: Session = Depends(get_db)):
+    task = Task(**payload.model_dump())
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return task
+
+@app.patch("/api/tasks/{task_id}/complete", response_model=TaskOut)
+def complete_task(task_id: int, db: Session = Depends(get_db)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    task.completed = not task.completed
+    db.commit()
+    db.refresh(task)
+    return task
+
+@app.delete("/api/tasks/{task_id}")
+def delete_task(task_id: int, db: Session = Depends(get_db)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    db.delete(task)
+    db.commit()
+    return {"deleted": True}
