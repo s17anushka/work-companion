@@ -42,7 +42,7 @@ def extract_tasks(user_text: str) -> dict:
             {"role": "system", "content": SYSTEM_PROMPT + f"\nToday in India is {today}."},
             {"role": "user", "content": user_text}
         ],
-        reasoning_effort="none",
+        reasoning_effort="low",
         response_format={"type": "json_object"}
     )
     content = response.choices[0].message.content
