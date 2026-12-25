@@ -8,6 +8,7 @@ from .models import Task
 from .schemas import TextRequest, TaskCreate, TaskOut
 from .services.task_extractor import extract_tasks
 from .services.sarvam_stt import transcribe_audio
+from .services.sarvam_tts import generate_speech
 
 Base.metadata.create_all(bind=engine)
 
@@ -36,11 +37,19 @@ def process_text(payload: TextRequest, db: Session = Depends(get_db)):
 @app.post("/api/voice")
 def process_voice(audio: UploadFile = File(...)):
     try:
-        transcript = transcribe_audio(audio.file)
+        content_type = (audio.content_type or "audio/webm").split(";")[0]
+        transcript = transcribe_audio((audio.filename, audio.file, content_type))
         result = extract_tasks(transcript)
         return {"transcript": transcript, "result": result}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Voice processing failed: {exc}")
+
+@app.post("/api/tts")
+def speak(payload: TextRequest):
+    try:
+        return {"audio": generate_speech(payload.text)}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Speech generation failed: {exc}")
 
 @app.get("/api/tasks", response_model=list[TaskOut])
 def list_tasks(db: Session = Depends(get_db)):

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Mic, Send, CheckCircle2, Circle, Sparkles, ListTodo, LoaderCircle } from "lucide-react";
-import { sendText, getTasks, saveTask, toggleTask } from "./api";
+import { sendText, sendVoice, getSpeech, getTasks, saveTask, toggleTask } from "./api";
 
 export default function App() {
   const [input, setInput] = useState("");
@@ -8,6 +8,8 @@ export default function App() {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [recording, setRecording] = useState(false);
+  const recorder = useRef(null);
 
   async function refresh() {
     try { setTasks(await getTasks()); } catch { /* backend may still be starting */ }
@@ -27,6 +29,41 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function toggleMic() {
+    if (recorder.current?.state === "recording") return recorder.current.stop();
+    setError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks = [];
+      let timer;
+      rec.ondataavailable = e => chunks.push(e.data);
+      rec.onstop = async () => {
+        clearTimeout(timer);
+        stream.getTracks().forEach(t => t.stop());
+        setRecording(false); setBusy(true); setResult(null);
+        try {
+          const data = await sendVoice(new Blob(chunks, { type: rec.mimeType }));
+          setInput(data.transcript);
+          setResult(data.result);
+        } catch (err) { setError(err.message); }
+        finally { setBusy(false); }
+      };
+      recorder.current = rec;
+      rec.start();
+      setRecording(true);
+      timer = setTimeout(() => rec.state === "recording" && rec.stop(), 29000);
+    } catch { setError("Mic start nahi hua. Permission check karo."); }
+  }
+
+  async function listen(text) {
+    setError("");
+    try {
+      const { audio } = await getSpeech(text);
+      await new Audio(`data:audio/wav;base64,${audio}`).play();
+    } catch (err) { setError(err.message); }
+  }
+
   async function confirmTask(task) {
     try {
       await saveTask({
@@ -41,8 +78,10 @@ export default function App() {
   }
 
   async function markDone(id) {
-    await toggleTask(id);
-    await refresh();
+    try {
+      await toggleTask(id);
+      await refresh();
+    } catch (err) { setError(err.message); }
   }
 
   const pending = tasks.filter(t => !t.completed).length;
@@ -67,8 +106,10 @@ export default function App() {
             rows={3}
           />
           <div className="composer-bottom">
-            <span className="hint"><Mic size={14}/> Voice input coming next</span>
-            <button disabled={busy || !input.trim()} aria-label="Send request">
+            <button type="button" onClick={toggleMic} disabled={busy}>
+              <Mic size={14}/> {recording ? "Stop" : "Bolo"}
+            </button>
+            <button disabled={busy || recording || !input.trim()} aria-label="Send request">
               {busy ? <LoaderCircle className="spin" size={18}/> : <Send size={18}/>}
               {busy ? "Soch raha hoon..." : "Plan my tasks"}
             </button>
@@ -80,6 +121,7 @@ export default function App() {
           <div className="result-card">
             <div className="result-heading"><Sparkles size={17}/> KaamSaathi says</div>
             <p>{result.reply || "Maine tumhari baat samajhne ki koshish ki hai."}</p>
+            {result.reply && <button type="button" className="save" onClick={() => listen(result.reply)}>🔊 Suno</button>}
             {result.tasks?.length > 0 && <>
               <h3>Yeh tasks mile:</h3>
               {result.tasks.map((task, i) => (

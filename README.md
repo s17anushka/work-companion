@@ -45,6 +45,7 @@ Open the Vite URL shown in the terminal (usually http://localhost:5173).
 
 ## Notes
 - The text-to-task flow and task persistence are included.
-- Voice upload and speech output are scaffolded for Sarvam integration; verify the current SDK method signatures against https://docs.sarvam.ai/ before production use.
+- Voice input and speech output use Sarvam; set SARVAM_TTS_MODEL and SARVAM_TTS_SPEAKER in `backend/.env`.
+- To stay current, verify the current SDK method signatures against https://docs.sarvam.ai/ before production use.
 - The API key must remain in `backend/.env`; never put it in frontend code.
 - This is a prototype, not a financial, legal, or government-services authority.

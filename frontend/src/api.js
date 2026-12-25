@@ -31,3 +31,21 @@ export async function toggleTask(id) {
   if (!response.ok) throw new Error("Could not update task");
   return response.json();
 }
+
+export async function sendVoice(blob) {
+  const form = new FormData();
+  form.append("audio", blob, blob.type.includes("mp4") ? "voice.mp4" : "voice.webm");
+  const response = await fetch(`${API}/api/voice`, { method: "POST", body: form });
+  if (!response.ok) throw new Error((await response.json()).detail || "Request failed");
+  return response.json();
+}
+
+export async function getSpeech(text) {
+  const response = await fetch(`${API}/api/tts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text })
+  });
+  if (!response.ok) throw new Error((await response.json()).detail || "Request failed");
+  return response.json();
+}
