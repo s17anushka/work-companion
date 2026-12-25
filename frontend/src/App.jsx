@@ -36,16 +36,20 @@ export default function App() {
     setError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
+      const type = ["audio/webm;codecs=opus", "audio/mp4"].find(t => MediaRecorder.isTypeSupported(t));
+      const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
       const chunks = [];
       let timer;
-      rec.ondataavailable = e => chunks.push(e.data);
+      rec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
       rec.onstop = async () => {
         clearTimeout(timer);
         stream.getTracks().forEach(t => t.stop());
-        setRecording(false); setBusy(true); setResult(null);
+        setRecording(false);
+        const blob = new Blob(chunks, { type: rec.mimeType });
+        if (blob.size < 2000) return setError("Awaaz record nahi hui. Mic check karo aur 2-3 second bolo.");
+        setBusy(true); setResult(null);
         try {
-          const data = await sendVoice(new Blob(chunks, { type: rec.mimeType }));
+          const data = await sendVoice(blob);
           setInput(data.transcript);
           setResult(data.result);
         } catch (err) { setError(err.message); }

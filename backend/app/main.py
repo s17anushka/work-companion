@@ -80,9 +80,13 @@ def edit_task(task_id: int, payload: TaskCreate, db: Session = Depends(get_db), 
 
 @app.post("/api/voice")
 def process_voice(audio: UploadFile = File(...)):
+    data = audio.file.read()
+    print(f"Voice upload: {audio.filename}, {audio.content_type}, {len(data)} bytes")
+    if len(data) < 2000:
+        raise HTTPException(status_code=400, detail="Recording khaali hai. Mic check karke dobara bolo.")
     try:
         content_type = (audio.content_type or "audio/webm").split(";")[0]
-        transcript = transcribe_audio((audio.filename, audio.file, content_type))
+        transcript = transcribe_audio((audio.filename, data, content_type))
         result = extract_tasks(transcript)
         return {"transcript": transcript, "result": result}
     except Exception as exc:
