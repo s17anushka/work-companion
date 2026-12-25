@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone, timedelta
 from sarvamai import SarvamAI
 from ..config import SARVAM_API_KEY
 
@@ -14,7 +15,8 @@ Understand the user's message and return a JSON object with:
       "description": "optional detail or null",
       "category": "Work | Education | Personal | Household | Health | Other",
       "priority": "low | medium | high",
-      "deadline_text": "only the deadline the user explicitly stated, otherwise null"
+      "deadline_text": "only the deadline the user explicitly stated, otherwise null",
+      "due_date": "YYYY-MM-DD worked out from the stated deadline, otherwise null"
     }
   ]
 }
@@ -32,11 +34,12 @@ def extract_tasks(user_text: str) -> dict:
             "tasks": []
         }
 
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%A, %Y-%m-%d")
     client = SarvamAI(api_subscription_key=SARVAM_API_KEY)
     response = client.chat.completions(
         model="sarvam-105b",
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": SYSTEM_PROMPT + f"\nToday in India is {today}."},
             {"role": "user", "content": user_text}
         ],
         reasoning_effort="none",

@@ -25,3 +25,6 @@ h2{display:flex;align-items:center;gap:9px;margin:8px 0 0;font-size:23px;letter-
 footer{text-align:center;color:#a0aaa2;font-size:11px;padding:45px 0 10px}
 .spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:560px){.shell{padding:18px 16px}.hero{padding-top:50px}h1{letter-spacing:-2px}.hint{font-size:10px}.composer button{padding:11px 12px;font-size:12px}}
+
+.task-tools{display:flex;justify-content:flex-end;gap:8px;margin:4px 0 12px}
+.composer-bottom{flex-wrap:wrap;gap:8px}

@@ -49,3 +49,13 @@ export async function getSpeech(text) {
   if (!response.ok) throw new Error((await response.json()).detail || "Request failed");
   return response.json();
 }
+async function request(path, options) {
+  const response = await fetch(`${API}${path}`, options);
+  if (!response.ok) throw new Error((await response.json()).detail || "Request failed");
+  return response.json();
+}
+export const deleteTask = id => request(`/api/tasks/${id}`, { method: "DELETE" });
+export const getPlan = () => request("/api/plan");
+export const getSteps = text => request("/api/steps", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text })
+});
