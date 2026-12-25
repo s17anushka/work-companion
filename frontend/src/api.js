@@ -1,5 +1,11 @@
 const API = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+// Every request says which list it is for
+const fetch = (url, options = {}) => window.fetch(url, {
+  ...options,
+  headers: { ...options.headers, "X-List-Code": localStorage.getItem("listCode") || "" }
+});
+
 export async function sendText(text) {
   const response = await fetch(`${API}/api/text`, {
     method: "POST",
@@ -58,4 +64,7 @@ export const deleteTask = id => request(`/api/tasks/${id}`, { method: "DELETE" }
 export const getPlan = () => request("/api/plan");
 export const getSteps = text => request("/api/steps", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text })
+});
+export const updateTask = (id, task) => request(`/api/tasks/${id}`, {
+  method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(task)
 });

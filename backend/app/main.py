@@ -1,6 +1,7 @@
-from fastapi import FastAPI, Depends, UploadFile, File, HTTPException
+from fastapi import FastAPI, Depends, UploadFile, File, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect, text
+from datetime import date, timedelta
+from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
 
 from .config import FRONTEND_ORIGIN
@@ -13,9 +14,11 @@ from .services.sarvam_tts import generate_speech
 
 Base.metadata.create_all(bind=engine)
 # Add due_date to a database made by the older version, keeping its tasks
-if "due_date" not in [c["name"] for c in inspect(engine).get_columns("tasks")]:
-    with engine.begin() as conn:
-        conn.execute(text("ALTER TABLE tasks ADD COLUMN due_date DATE"))
+columns = [c["name"] for c in inspect(engine).get_columns("tasks")]
+with engine.begin() as conn:
+    for name, kind in (("due_date", "DATE"), ("repeat", "VARCHAR(10)"), ("list_code", "VARCHAR(40)")):
+        if name not in columns:
+            conn.execute(text(f"ALTER TABLE tasks ADD COLUMN {name} {kind}"))
 
 app = FastAPI(title="KaamSaathi API", version="0.1.0")
 app.add_middleware(
@@ -25,6 +28,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+def list_code(x_list_code: str = Header("")) -> str:
+    return x_list_code.strip().lower()[:40]
+
+def in_list(code: str):
+    return func.coalesce(Task.list_code, "") == code
 
 @app.get("/")
 def home():
@@ -47,8 +56,8 @@ def make_steps(payload: TextRequest):
         raise HTTPException(status_code=502, detail=f"AI processing failed: {exc}")
 
 @app.get("/api/plan")
-def plan_day(db: Session = Depends(get_db)):
-    pending = db.query(Task).filter(Task.completed == False).all()
+def plan_day(db: Session = Depends(get_db), code: str = Depends(list_code)):
+    pending = db.query(Task).filter(in_list(code), Task.completed == False).all()
     if not pending:
         return {"reply": "Abhi koi pending task nahi hai.", "tasks": []}
     lines = "\n".join(f"- {t.title} (priority: {t.priority}, due: {t.due_date or 'none'})" for t in pending[:30])
@@ -57,6 +66,17 @@ def plan_day(db: Session = Depends(get_db)):
         return {"reply": result.get("reply", ""), "tasks": []}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"AI processing failed: {exc}")
+
+@app.put("/api/tasks/{task_id}", response_model=TaskOut)
+def edit_task(task_id: int, payload: TaskCreate, db: Session = Depends(get_db), code: str = Depends(list_code)):
+    task = db.query(Task).filter(Task.id == task_id, in_list(code)).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    for key, value in payload.model_dump().items():
+        setattr(task, key, value)
+    db.commit()
+    db.refresh(task)
+    return task
 
 @app.post("/api/voice")
 def process_voice(audio: UploadFile = File(...)):
@@ -76,30 +96,38 @@ def speak(payload: TextRequest):
         raise HTTPException(status_code=502, detail=f"Speech generation failed: {exc}")
 
 @app.get("/api/tasks", response_model=list[TaskOut])
-def list_tasks(db: Session = Depends(get_db)):
-    return db.query(Task).order_by(Task.id.desc()).all()
+def list_tasks(db: Session = Depends(get_db), code: str = Depends(list_code)):
+    return db.query(Task).filter(in_list(code)).order_by(Task.id.desc()).all()
 
 @app.post("/api/tasks", response_model=TaskOut)
-def create_task(payload: TaskCreate, db: Session = Depends(get_db)):
-    task = Task(**payload.model_dump())
+def create_task(payload: TaskCreate, db: Session = Depends(get_db), code: str = Depends(list_code)):
+    task = Task(**payload.model_dump(), list_code=code)
     db.add(task)
     db.commit()
     db.refresh(task)
     return task
 
 @app.patch("/api/tasks/{task_id}/complete", response_model=TaskOut)
-def complete_task(task_id: int, db: Session = Depends(get_db)):
-    task = db.query(Task).filter(Task.id == task_id).first()
+def complete_task(task_id: int, db: Session = Depends(get_db), code: str = Depends(list_code)):
+    task = db.query(Task).filter(Task.id == task_id, in_list(code)).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     task.completed = not task.completed
+    if task.completed and task.repeat in ("daily", "weekly"):
+        step = timedelta(days=1 if task.repeat == "daily" else 7)
+        next_date = (task.due_date or date.today()) + step
+        while next_date < date.today():
+            next_date += step
+        db.add(Task(title=task.title, description=task.description, category=task.category,
+                    priority=task.priority, due_date=next_date, repeat=task.repeat, list_code=task.list_code))
+        task.repeat = None  # the new copy carries the repeat, so re-ticking cannot duplicate it
     db.commit()
     db.refresh(task)
     return task
 
 @app.delete("/api/tasks/{task_id}")
-def delete_task(task_id: int, db: Session = Depends(get_db)):
-    task = db.query(Task).filter(Task.id == task_id).first()
+def delete_task(task_id: int, db: Session = Depends(get_db), code: str = Depends(list_code)):
+    task = db.query(Task).filter(Task.id == task_id, in_list(code)).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     db.delete(task)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, Send, CheckCircle2, Circle, Sparkles, ListTodo, LoaderCircle } from "lucide-react";
-import { sendText, sendVoice, getSpeech, getTasks, saveTask, toggleTask, deleteTask, getPlan, getSteps } from "./api";
+import { sendText, sendVoice, getSpeech, getTasks, saveTask, toggleTask, deleteTask, getPlan, getSteps, updateTask } from "./api";
 
 export default function App() {
   const [input, setInput] = useState("");
@@ -113,6 +113,36 @@ export default function App() {
     catch (err) { setError(err.message); }
   }
 
+  const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState(null);
+  const change = (key, value) => setEditing(t => ({ ...t, [key]: value }));
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    try {
+      await updateTask(editing.id, { ...editing, title: editing.title.trim() || "Task", due_date: editing.due_date || null, repeat: editing.repeat || null });
+      setEditing(null);
+      await refresh();
+    } catch { setError("Task save nahi hua."); }
+  }
+
+  const [code, setCode] = useState(localStorage.getItem("listCode") || "");
+  const [draft, setDraft] = useState(code);
+
+  useEffect(() => {
+    if (!code) return;
+    const timer = setInterval(refresh, 15000);
+    return () => clearInterval(timer);
+  }, [code]);
+
+  async function joinList(e) {
+    e.preventDefault();
+    const next = draft.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
+    localStorage.setItem("listCode", next);
+    setCode(next); setDraft(next); setEditing(null); setResult(null); setTasks([]);
+    await refresh();
+  }
+
   const today = new Date().toLocaleDateString("en-CA");
   const groups = [
     ["Overdue", t => !t.completed && t.due_date && t.due_date < today],
@@ -180,10 +210,28 @@ export default function App() {
           <span className="count">{pending} pending</span>
         </div>
         {pending > 0 && <button type="button" className="save" disabled={busy} onClick={() => askAI(getPlan)}>Aaj kya karun?</button>}
+        <form onSubmit={joinList}>
+          <input className="task-input" aria-label="Family code" placeholder="Family code, jaise sharma-ghar-4821" value={draft} onChange={e => setDraft(e.target.value)}/>
+          <button className="save">{draft ? "Family list kholo" : "Meri list kholo"}</button>
+          <p>{code ? `Family list: ${code}` : "Abhi default list khuli hai."}</p>
+        </form>
+        {tasks.length > 0 && <input className="task-input" type="search" placeholder="Task ya category dhoondo" aria-label="Search tasks" value={search} onChange={e => setSearch(e.target.value)}/>}
+        {editing && <form className="task-edit" onSubmit={saveEdit}>
+          <input className="task-input" aria-label="Title" maxLength={240} value={editing.title} onChange={e => change("title", e.target.value)}/>
+          <input className="task-input" aria-label="Due date" type="date" value={editing.due_date || ""} onChange={e => change("due_date", e.target.value)}/>
+          <select className="task-input" aria-label="Priority" value={editing.priority} onChange={e => change("priority", e.target.value)}>
+            <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+          </select>
+          <select className="task-input" aria-label="Repeat" value={editing.repeat || ""} onChange={e => change("repeat", e.target.value)}>
+            <option value="">Repeat nahi</option><option value="daily">Roz</option><option value="weekly">Har hafte</option>
+          </select>
+          <button className="save">Save</button>
+          <button type="button" className="save" onClick={() => setEditing(null)}>Cancel</button>
+        </form>}
         {tasks.length === 0 ? (
           <div className="empty"><div className="empty-icon"><ListTodo size={24}/></div><strong>Abhi koi task nahi hai</strong><span>Upar apna pehla kaam batao.</span></div>
         ) : groups.map(([label, match]) => {
-          const list = tasks.filter(match);
+          const list = tasks.filter(t => match(t) && `${t.title} ${t.category}`.toLowerCase().includes(search.toLowerCase()));
           return list.length > 0 && <div key={label}>
             <h3>{label}</h3>
             {list.map(task => (
@@ -193,13 +241,15 @@ export default function App() {
                   <span className="task-copy">
                     <strong>{task.title}</strong>
                     {task.description && <small>{task.description}</small>}
-                    <small>{task.category} · {task.priority} · {task.due_date || task.deadline_text || "No deadline"}</small>
+                    <small>{task.category} · {task.priority} · {task.due_date || task.deadline_text || "No deadline"}{task.repeat && " · 🔁"}</small>
                   </span>
                   <span className="task-action">{task.completed ? "Done" : "Mark done"}</span>
                 </button>
                 <div className="task-tools">
                   {!task.completed && <button type="button" className="save" disabled={busy} onClick={() => askAI(() => getSteps(task.title))}>Chhote steps banao</button>}
                   <button type="button" className="save" onClick={() => remove(task.id)}>Delete</button>
+                  <a className="save" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(task.title + (task.due_date ? ` (${task.due_date})` : ""))}`}>WhatsApp</a>
+                  <button type="button" className="save" onClick={() => { setEditing(task); document.querySelector(".tasks-section").scrollIntoView(); }}>Edit</button>
                 </div>
               </div>
             ))}

@@ -12,5 +12,7 @@ class Task(Base):
     priority = Column(String(20), default="medium")
     deadline_text = Column(String(120), nullable=True)
     due_date = Column(Date, nullable=True)
+    repeat = Column(String(10), nullable=True)
+    list_code = Column(String(40), default="")
     completed = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
