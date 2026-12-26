@@ -35,14 +35,18 @@ def list_code(x_list_code: str = Header("")) -> str:
 def in_list(code: str):
     return func.coalesce(Task.list_code, "") == code
 
+def pending_tasks(db: Session, code: str) -> list:
+    rows = db.query(Task).filter(in_list(code), Task.completed == False).order_by(Task.id.desc()).limit(50).all()
+    return [{"id": t.id, "title": t.title, "priority": t.priority, "due": str(t.due_date or "")} for t in rows]
+
 @app.get("/")
 def home():
     return {"message": "KaamSaathi API is running"}
 
 @app.post("/api/text")
-def process_text(payload: TextRequest, db: Session = Depends(get_db)):
+def process_text(payload: TextRequest, db: Session = Depends(get_db), code: str = Depends(list_code)):
     try:
-        result = extract_tasks(payload.text)
+        result = extract_tasks(payload.text, pending_tasks(db, code))
         # Do not persist model-generated tasks automatically; user confirms via UI.
         return {"transcript": payload.text, "result": result}
     except Exception as exc:
@@ -79,7 +83,7 @@ def edit_task(task_id: int, payload: TaskCreate, db: Session = Depends(get_db), 
     return task
 
 @app.post("/api/voice")
-def process_voice(audio: UploadFile = File(...)):
+def process_voice(audio: UploadFile = File(...), db: Session = Depends(get_db), code: str = Depends(list_code)):
     data = audio.file.read()
     print(f"Voice upload: {audio.filename}, {audio.content_type}, {len(data)} bytes")
     if len(data) < 2000:
@@ -87,7 +91,7 @@ def process_voice(audio: UploadFile = File(...)):
     try:
         content_type = (audio.content_type or "audio/webm").split(";")[0]
         transcript = transcribe_audio((audio.filename, data, content_type))
-        result = extract_tasks(transcript)
+        result = extract_tasks(transcript, pending_tasks(db, code))
         return {"transcript": transcript, "result": result}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Voice processing failed: {exc}")

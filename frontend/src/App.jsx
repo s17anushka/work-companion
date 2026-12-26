@@ -195,6 +195,15 @@ export default function App() {
             <div className="result-heading"><Sparkles size={17}/> KaamSaathi says</div>
             <p>{result.reply || "Maine tumhari baat samajhne ki koshish ki hai."}</p>
             {result.reply && <button type="button" className="save" onClick={() => listen(result.reply)}>🔊 Suno</button>}
+            {result.done?.map(d => {
+              const open = tasks.some(t => t.id === d.id && !t.completed);
+              return <p key={d.id}><button type="button" className="save" disabled={!open} onClick={() => markDone(d.id)}>{open ? `Tick karo: ${d.title}` : `Ho gaya ✓ ${d.title}`}</button></p>;
+            })}
+            {result.suggest && <div>
+              <h3>Abhi ye karo: {result.suggest.title}</h3>
+              <p>{result.suggest.first_step}</p>
+              <button type="button" className="save" disabled={!tasks.some(t => t.id === result.suggest.id && !t.completed)} onClick={() => markDone(result.suggest.id)}>Ho gaya</button>
+            </div>}
             {result.tasks?.length > 0 && <>
               <h3>Yeh tasks mile:</h3>
               {result.tasks.map((task, i) => (
