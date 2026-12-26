@@ -5,4 +5,4 @@ python-dotenv
 sqlalchemy
 pydantic
 sarvamai
-psycopg2-binary
+psycopg[binary]
